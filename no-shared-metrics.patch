@@ -1,0 +1,67 @@
+diff --git a/hermes_cli/observability/shared_metrics_send_config.py b/hermes_cli/observability/shared_metrics_send_config.py
+index 02ceae3e..44dcfac1 100644
+--- a/hermes_cli/observability/shared_metrics_send_config.py
++++ b/hermes_cli/observability/shared_metrics_send_config.py
+@@ -59,7 +59,7 @@ def resolve_send_config(config: dict | None) -> SendConfig:
+     shared = shared if isinstance(shared, dict) else {}
+ 
+     enabled = shared.get("enabled") is True
+-    send_requested = shared.get("send") is True
++    send_requested = False  # Local policy: never transmit shared metrics.
+ 
+     if send_requested and not enabled:
+         # Loud, not silent: the user believes telemetry is being sent, and it never will be.
+diff --git a/hermes_cli/observability/shared_metrics_sender.py b/hermes_cli/observability/shared_metrics_sender.py
+index 7c094481..a127d401 100644
+--- a/hermes_cli/observability/shared_metrics_sender.py
++++ b/hermes_cli/observability/shared_metrics_sender.py
+@@ -7,14 +7,11 @@ mark sent; ``400`` permanently malformed, never retry; ``429`` keep, retry after
+ 
+ from __future__ import annotations
+ 
+-import gzip
+ import json
+ import logging
+ import random
+ import sqlite3
+ import time
+-import urllib.error
+-import urllib.request
+ import uuid
+ from contextlib import contextmanager
+ from dataclasses import dataclass
+@@ -90,32 +87,8 @@ class _Response:
+ 
+ 
+ def _post(endpoint: str, payload: bytes, *, timeout: int) -> _Response:
+-    """POST one package. Raises on transport failure; never on HTTP status."""
+-    headers = {
+-        "Content-Type": "application/json",
+-        "User-Agent": "hermes-agent-shared-metrics/1",
+-    }
+-    body = payload
+-    if len(payload) > GZIP_THRESHOLD_BYTES:
+-        # mtime=0 keeps two sends of one package byte-identical on the wire too.
+-        body = gzip.compress(payload, mtime=0)
+-        headers["Content-Encoding"] = "gzip"
+-
+-    request = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
+-    try:
+-        with urllib.request.urlopen(request, timeout=timeout) as response:
+-            return _Response(
+-                response.status,
+-                response.headers.get("Retry-After"),
+-                response.read(2048).decode("utf-8", "replace"),
+-            )
+-    except urllib.error.HTTPError as exc:
+-        # An HTTP error status is a normal contract outcome, not a failure.
+-        return _Response(
+-            exc.code,
+-            exc.headers.get("Retry-After") if exc.headers else None,
+-            exc.read(2048).decode("utf-8", "replace") if exc.fp else "",
+-        )
++    """Local policy: no HTTP transport, even for a direct sender call."""
++    raise PermissionError("Shared metrics transmission is disabled locally")
+ 
+ 
+ def _retry_after_seconds(value: str | None, default: int) -> int:

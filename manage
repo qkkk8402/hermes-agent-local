@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+base=$(cd "$(dirname "$0")" && pwd -P)
+root="${HOME}/.local/share/hermes-patched"
+export HERMES_HOME="$HOME/.hermes-patched"
+umask 077
+mkdir -p "$root/releases" "$HERMES_HOME"
+verify() {
+  git -C "$1" apply --reverse --check "$base/no-shared-metrics.patch"
+  python3 -B "$base/verify.py" "$1"
+}
+launch() {
+  local dir="$1"; shift
+  bash "$dir/scripts/run-in-hermes-env" python3 "$dir/hermes" "$@"
+}
+select_release() {
+  python3 - "$root" "$1" <<'PY'
+from pathlib import Path
+import os, sys
+root, dest = map(Path, sys.argv[1:])
+for name, target in [('previous', (root/'current').resolve()), ('current', dest)]:
+    if not target.is_dir(): continue
+    link = root/(name+'.'+str(os.getpid()))
+    link.symlink_to(target)
+    link.replace(root/name)
+PY
+}
+case ${1:-help} in
+  install|update)
+    if [[ $1 == install ]]; then
+      ref=5562a1fda114d316c6583f0de0c1fb17a3dcf2f8
+    else
+      ref=${2:-refs/heads/main}
+      [[ "$ref" != -* ]] || exit 2
+    fi
+    dir=$(mktemp -d "$root/releases/build.XXXXXXXX")
+    git init -q "$dir"
+    git -C "$dir" remote add origin https://github.com/NousResearch/hermes-agent.git
+    git -C "$dir" fetch --depth=1 origin "$ref"
+    git -C "$dir" checkout -q --detach FETCH_HEAD
+    git -C "$dir" apply --check "$base/no-shared-metrics.patch"
+    git -C "$dir" apply "$base/no-shared-metrics.patch"
+    verify "$dir"
+    launch "$dir" --version
+    verify "$dir"
+    select_release "$dir"
+    git -C "$dir" log -1 --oneline ;;
+  run)
+    shift
+    if [[ ${1:-} == update ]]; then echo "Use bash manage update" >&2; exit 2; fi
+    dir=$(cd "$root/current" && pwd -P)
+    verify "$dir" >&2
+    launch "$dir" "$@" ;;
+  rollback)
+    dir=$(cd "$root/previous" && pwd -P)
+    verify "$dir"
+    select_release "$dir" ;;
+  status)
+    git -C "$root/current" log -1 --oneline
+    verify "$root/current" ;;
+  *) echo 'usage: bash manage install | run [args...] | update [refs/tags/TAG or SHA] | status | rollback'; exit 2 ;;
+esac
