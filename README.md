@@ -10,29 +10,26 @@ Linux・macOS・WSL2用。Git、Bash、Python 3.11以上、通信環境、依存
 git clone https://github.com/qkkk8402/hermes-agent-local.git
 cd hermes-agent-local
 bash manage install
-export PATH="$HOME/.local/share/hermes-patched/bin:$PATH"
 hash -r
+"$HOME/.local/bin/hermes" patch-status
 hermes setup
 hermes
 ```
 
-初回は公式 5562a1fda114d316c6583f0de0c1fb17a3dcf2f8 を取得。共有メトリクスを送らないパッチを適用し、設定12通りと送信関数を検査。上流の scripts/run-in-hermes-env で依存を準備し、--version 成功後に切り替える。既存の公式版やDesktopとは別のCLIなので、このキットを移動・削除せずに使う。設定や秘密情報は ~/.hermes-patched に分離。統計収集も避ける場合はセットアップ時に共有を断り、config.yaml の telemetry.shared_metrics.enabled と send を共に false にする。更新確認やモデル通信は対象外。
+初回は公式の [5562a1f](https://github.com/NousResearch/hermes-agent/tree/5562a1fda114d316c6583f0de0c1fb17a3dcf2f8) を取得する。共有メトリクス送信の無効化を検証し、初回起動前に `~/.hermes-patched/config.yaml` に以下を設定する。既存設定を変更する場合は同じディレクトリにバックアップを作成する。
 
-## 旧版から hermes コマンドを追加する
-
-既存のクローンのルートで実行する。再インストールや初期設定は不要。
-
-```bash
-git pull --ff-only && bash manage link
-export PATH="$HOME/.local/share/hermes-patched/bin:$PATH"
-hash -r
-command -v hermes
-hermes patch-status
+```yaml
+cli:
+  expose_on_path: false
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
 ```
 
-新規導入では install が専用の `~/.local/share/hermes-patched/bin/hermes` を作成する。既存の `~/.local/bin/hermes` は変更しない。旧版で同名ファイルが原因で link に失敗した場合も上記で移行できる。専用パスに別のファイルがある場合は上書きしない。
+上流のランタイム専用セットアップを使い、このキットが `~/.local/bin/hermes` を作成する。別のファイルやシンボリックリンクがその場所にあれば上書きせず停止する。キットのディレクトリは移動・削除しないこと。`command -v hermes` がこのランチャーを指すか確認し、必要な場合のみ `~/.local/bin` を PATH に追加する。セットアップで統計共有を求められたら無効のままにする。
 
-新しい端末でも使うには、上記の export 行を Bash なら `~/.bashrc`、Zsh なら `~/.zshrc` の他の PATH 設定より後に追加する。`command -v hermes` が専用パスを指すことを確認する。別のコマンドが優先される場合は `type -a hermes` で alias や関数も確認する。PATH に関係なく `bash manage status` でも検証できる。
+この設定は公式の通常のコマンド公開を抑制する。`hermes-acp` や `hermes-agent` も自動公開されない場合がある。既存の公開コマンドは削除しない。モデル通信と更新確認は対象外。
 
 ## 更新
 
@@ -43,7 +40,7 @@ hermes patch-status
 - hermes update refs/tags/vX.Y.Z で指定版に更新。vX.Y.Z は実際の公式リリースタグに置換。完全なコミットSHAも指定可能
 - hermes rollback で直前のコードに戻す。共有の設定・DB・ツール類は復元されない
 
-毎回 ~/.local/share/hermes-patched/releases/ に新規取得する。失敗時は現在のコードを維持する。旧版や失敗時の作業ディレクトリは残る。current と previous の参照先を除き、不要な世代は手動で整理する。同時更新は避ける。パッチ競合時は上流の変更を確認し、パッチと検査を改訂する。新しい送信経路は自動検出できない。複数台では確認した同じSHAを指定する。キット自体の更新は git pull --ff-only で行う。設定と認証情報は含めない。
+更新時は切り替え前に上記3項目が false であることとランチャー、パッチを検証する。毎回 ~/.local/share/hermes-patched/releases/ に新規取得する。失敗時は現在のコードを維持する。旧版や失敗時の作業ディレクトリは残る。current と previous の参照先を除き、不要な世代は手動で整理する。同時更新は避ける。パッチ競合時は上流の変更を確認し、パッチと検査を改訂する。新しい送信経路は自動検出できない。複数台では確認した同じSHAを指定する。キット自体の更新は git pull --ff-only で行う。設定と認証情報は含めない。
 
 ローカルの模擬リポジトリと代替ランチャーで更新、切り戻し、パッチ失敗時の切替防止を確認済み。実環境での依存導入、Hermes起動、通信の実測は未確認。
 
