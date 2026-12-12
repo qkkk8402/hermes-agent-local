@@ -10,7 +10,8 @@ Linux・macOS・WSL2用。Git、Bash、Python 3.11以上、通信環境、依存
 git clone https://github.com/qkkk8402/hermes-agent-local.git
 cd hermes-agent-local
 bash manage install
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/share/hermes-patched/bin:$PATH"
+hash -r
 hermes setup
 hermes
 ```
@@ -23,14 +24,15 @@ hermes
 
 ```bash
 git pull --ff-only && bash manage link
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/share/hermes-patched/bin:$PATH"
+hash -r
 command -v hermes
 hermes patch-status
 ```
 
-新規導入では install が同じランチャーを自動作成する。既存の ~/.local/bin/hermes が別のファイルやシンボリックリンクなら上書きせずに停止する。その場合は従来の bash manage run を使うか、既存コマンドを退避してから link を再実行する。
+新規導入では install が専用の `~/.local/share/hermes-patched/bin/hermes` を作成する。既存の `~/.local/bin/hermes` は変更しない。旧版で同名ファイルが原因で link に失敗した場合も上記で移行できる。専用パスに別のファイルがある場合は上書きしない。
 
-新しい端末でも使うには、必要に応じて上記の export 行を ~/.bashrc や ~/.zshrc に追加する。command -v hermes が ~/.local/bin/hermes を指すことを確認する。以降は任意のディレクトリで hermes や hermes doctor が使える。
+新しい端末でも使うには、上記の export 行を Bash なら `~/.bashrc`、Zsh なら `~/.zshrc` の他の PATH 設定より後に追加する。`command -v hermes` が専用パスを指すことを確認する。別のコマンドが優先される場合は `type -a hermes` で alias や関数も確認する。PATH に関係なく `bash manage status` でも検証できる。
 
 ## 更新
 

@@ -15,7 +15,7 @@ launch() {
 }
 link_cli() {
   verify "$root/current"
-  python3 - "$base/manage" "$HOME/.local/bin/hermes" <<'PY'
+  python3 - "$base/manage" "$root/bin/hermes" <<'PY'
 from pathlib import Path
 import os, shlex, sys
 manager, target = map(Path, sys.argv[1:])
@@ -31,8 +31,8 @@ except FileExistsError:
     target.chmod(0o700)
 print(f"Ready: {target}")
 PY
-  if [[ $(command -v hermes || true) != "$HOME/.local/bin/hermes" ]]; then
-    echo 'Add to your shell profile: export PATH="$HOME/.local/bin:$PATH"' >&2
+  if [[ $(command -v hermes || true) != "$root/bin/hermes" ]]; then
+    echo 'Add to your shell profile: export PATH="$HOME/.local/share/hermes-patched/bin:$PATH"' >&2
   fi
 }
 select_release() {
