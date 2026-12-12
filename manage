@@ -13,6 +13,28 @@ launch() {
   local dir="$1"; shift
   bash "$dir/scripts/run-in-hermes-env" python3 "$dir/hermes" "$@"
 }
+link_cli() {
+  verify "$root/current"
+  python3 - "$base/manage" "$HOME/.local/bin/hermes" <<'PY'
+from pathlib import Path
+import os, shlex, sys
+manager, target = map(Path, sys.argv[1:])
+target.parent.mkdir(parents=True, exist_ok=True)
+script = '#!/usr/bin/env bash\nexec bash ' + shlex.quote(str(manager)) + ' cli "$@"\n'
+try:
+    with target.open("x") as out:
+        out.write(script)
+        os.fchmod(out.fileno(), 0o700)
+except FileExistsError:
+    if target.is_symlink() or not target.is_file() or target.read_bytes() != script.encode():
+        sys.exit(f"Refusing to overwrite {target}. Use bash manage run or move the existing command first.")
+    target.chmod(0o700)
+print(f"Ready: {target}")
+PY
+  if [[ $(command -v hermes || true) != "$HOME/.local/bin/hermes" ]]; then
+    echo 'Add to your shell profile: export PATH="$HOME/.local/bin:$PATH"' >&2
+  fi
+}
 select_release() {
   python3 - "$root" "$1" <<'PY'
 from pathlib import Path
@@ -25,13 +47,25 @@ for name, target in [('previous', (root/'current').resolve()), ('current', dest)
     link.replace(root/name)
 PY
 }
+if [[ ${1:-} == cli ]]; then
+  shift
+  case ${1:-} in
+    update|rollback) ;;
+    patch-status) shift; set -- status "$@" ;;
+    *) set -- run "$@" ;;
+  esac
+fi
 case ${1:-help} in
+  link) link_cli ;;
   install|update)
     if [[ $1 == install ]]; then
       ref=5562a1fda114d316c6583f0de0c1fb17a3dcf2f8
     else
       ref=${2:-refs/heads/main}
-      [[ "$ref" != -* ]] || exit 2
+      if [[ $# -gt 2 || "$ref" == -* ]]; then
+        echo 'usage: hermes update [refs/tags/TAG or SHA]' >&2
+        exit 2
+      fi
     fi
     dir=$(mktemp -d "$root/releases/build.XXXXXXXX")
     git init -q "$dir"
@@ -44,12 +78,26 @@ case ${1:-help} in
     launch "$dir" --version
     verify "$dir"
     select_release "$dir"
-    git -C "$dir" log -1 --oneline ;;
+    git -C "$dir" log -1 --oneline
+    if [[ $1 == install ]]; then link_cli; fi ;;
   run)
     shift
     if [[ ${1:-} == update ]]; then echo "Use bash manage update" >&2; exit 2; fi
     dir=$(cd "$root/current" && pwd -P)
     verify "$dir" >&2
+    if [[ ${1:-} == -* ]]; then
+      for arg in "$@"; do
+        if [[ $arg == update ]]; then
+          python3 -B - "$dir" "$@" <<'PYTHON'
+import runpy, sys
+parser = runpy.run_path(sys.argv[1] + "/hermes_cli/_parser.py")
+if parser["command_argv"](sys.argv[2:])[:1] == ["update"]:
+    sys.exit("Use hermes update without global flags")
+PYTHON
+          break
+        fi
+      done
+    fi
     launch "$dir" "$@" ;;
   rollback)
     dir=$(cd "$root/previous" && pwd -P)
@@ -58,5 +106,5 @@ case ${1:-help} in
   status)
     git -C "$root/current" log -1 --oneline
     verify "$root/current" ;;
-  *) echo 'usage: bash manage install | run [args...] | update [refs/tags/TAG or SHA] | status | rollback'; exit 2 ;;
+  *) echo 'usage: bash manage install | link | run [args...] | update [refs/tags/TAG or SHA] | status | rollback'; exit 2 ;;
 esac
